@@ -8,19 +8,30 @@ export function useLocalNetwork(userName: string, roomId?: string) {
     const webrtcRef = useRef<WebRTCManager | null>(null);
     const signalingRef = useRef<LocalSignalingServer | null>(null);
     const initializingRef = useRef(false);
+    const currentRoomRef = useRef<string | undefined>(roomId);
 
-    if (!webrtcRef.current && userName) {
+    if ((!webrtcRef.current || currentRoomRef.current !== roomId) && userName) {
+        if (webrtcRef.current && currentRoomRef.current !== roomId) {
+            console.log('Room changed, cleaning up old connection');
+            webrtcRef.current.cleanup();
+            signalingRef.current?.close();
+        }
         webrtcRef.current = new WebRTCManager(userName || 'Guest');
-        console.log('✅ Created WebRTCManager with peer ID:', webrtcRef.current.getLocalPeerId());
+        console.log('Created WebRTCManager with peer ID:', webrtcRef.current.getLocalPeerId());
+        currentRoomRef.current = roomId;
     }
 
-    if (!signalingRef.current && userName && webrtcRef.current) {
+    if ((!signalingRef.current || currentRoomRef.current !== roomId) && userName && webrtcRef.current) {
+        if (signalingRef.current && currentRoomRef.current !== roomId) {
+            signalingRef.current.close();
+        }
         signalingRef.current = new LocalSignalingServer(
             webrtcRef.current.getLocalPeerId(),
             userName || 'Guest',
-            roomId // Pass room ID to signaling
+            roomId
         );
-        console.log('✅ Created LocalSignalingServer for room:', roomId || 'global');
+        console.log('Created LocalSignalingServer for room:', roomId || 'global');
+        currentRoomRef.current = roomId;
     }
 
     const [peers, setPeers] = useState<Peer[]>([]);
@@ -190,18 +201,22 @@ export function useLocalNetwork(userName: string, roomId?: string) {
             }
         });
 
-        // Broadcast discovery every 2 seconds
         const discoveryInterval = setInterval(() => {
             if (isActive) {
                 signaling.broadcast('peer-discovery');
-                console.log('📡 Broadcasting discovery...');
+                console.log('Broadcasting discovery for room:', roomId || 'global');
             }
-        }, 2000);
+        }, 1500);
 
-        // Initial discovery broadcast
         if (isActive) {
             signaling.broadcast('peer-discovery');
-            console.log('📡 Initial discovery broadcast sent');
+            console.log('Initial discovery broadcast for room:', roomId || 'global');
+            setTimeout(() => {
+                if (isActive) {
+                    signaling.broadcast('peer-discovery');
+                    console.log('Second discovery broadcast for room:', roomId || 'global');
+                }
+            }, 500);
         }
 
         return () => {

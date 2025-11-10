@@ -22,7 +22,7 @@ export class LocalSignalingServer {
         this.peerName = peerName;
         this.roomId = roomId;
         this.apiUrl = import.meta.env.VITE_API_URL || 'http://localhost:3001';
-        console.log('🔌 Signaling server initialized:', { peerId, peerName, roomId });
+        console.log('Signaling initialized for', peerName, 'in room:', roomId || 'global');
         this.startPolling();
     }
 
@@ -36,7 +36,6 @@ export class LocalSignalingServer {
     private async pollMessages() {
         if (this.isClosed) return;
         try {
-            // ✅ FIXED: Include roomId in the polling request
             let url = `${this.apiUrl}/api/signaling?lastId=${this.lastMessageId}&peerId=${this.peerId}`;
             if (this.roomId) {
                 url += `&roomId=${this.roomId}`;
@@ -47,29 +46,27 @@ export class LocalSignalingServer {
                 const messages: any[] = await response.json();
 
                 if (messages.length > 0) {
-                    console.log(`📨 Received ${messages.length} signaling messages for room: ${this.roomId || 'global'}`);
+                    console.log(`Received ${messages.length} signaling messages for room: ${this.roomId || 'global'}`);
                 }
 
                 messages.forEach((msg: any) => {
-                    // Update lastMessageId
                     if (msg.id !== undefined) {
                         this.lastMessageId = Math.max(this.lastMessageId, msg.id);
                     }
 
-                    // ✅ FIXED: Better room filtering logic
-                    // If we're in a room, only accept messages from the same room
-                    if (this.roomId) {
-                        if (msg.roomId !== this.roomId) {
-                            return; // Ignore messages from other rooms
-                        }
+                    if (this.roomId && msg.roomId !== this.roomId) {
+                        return;
                     }
 
-                    // Pass the message to the handler
+                    if (msg.from === this.peerId) {
+                        return;
+                    }
+
                     this.onSignal?.(msg);
                 });
             }
         } catch (error) {
-            console.error('❌ Failed to poll messages:', error);
+            console.error('Failed to poll messages:', error);
         }
     }
 
@@ -87,13 +84,13 @@ export class LocalSignalingServer {
             roomId: this.roomId,
         };
 
-        console.log('📤 Sending signal:', fullMessage.type, 'to:', fullMessage.to || 'broadcast', 'room:', this.roomId || 'global');
+        console.log('Sending signal:', fullMessage.type, 'to:', fullMessage.to || 'broadcast', 'room:', this.roomId || 'global');
 
         fetch(`${this.apiUrl}/api/signaling`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify(fullMessage),
-        }).catch(err => console.error('❌ Failed to send signal:', err));
+        }).catch(err => console.error('Failed to send signal:', err));
     }
 
     broadcast(type: SignalingMessage['type'], data?: unknown) {
@@ -101,7 +98,7 @@ export class LocalSignalingServer {
     }
 
     close() {
-        console.log('🔌 Closing signaling server');
+        console.log('Closing signaling server for room:', this.roomId || 'global');
         this.isClosed = true;
         if (this.pollInterval) clearInterval(this.pollInterval);
     }
